@@ -1,0 +1,39 @@
+{
+  "name": "portafolio_backend",
+  "version": "1.0.0",
+  "description": "Backend API for Juan Estay professional portfolio",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "dev": "nodemon server.js",
+    "start": "node server.js",
+    "seed:admin": "node database/seeds/createAdmin.js",
+    "migrate": "node database/migrate.js",
+    "check": "node scripts/checkSyntax.js"
+  },
+  "keywords": [
+    "portfolio",
+    "node",
+    "express",
+    "postgresql"
+  ],
+  "author": "Juan Estay Rodriguez",
+  "license": "ISC",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "googleapis": "^176.0.0",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "morgan": "^1.11.0",
+    "pg": "^8.23.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
