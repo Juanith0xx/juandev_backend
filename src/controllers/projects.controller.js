@@ -209,7 +209,33 @@ export const getPublicProjectBySlug = async (req, res) => {
               AND t.is_active = TRUE
           ),
           '[]'::json
-        ) AS technologies
+        ) AS technologies,
+
+        CASE
+          WHEN p.is_confidential = TRUE
+          THEN '[]'::json
+          ELSE COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', pi.id,
+                  'image_url', pi.image_url,
+                  'alt_text', pi.alt_text,
+                  'is_cover', pi.is_cover,
+                  'display_order', pi.display_order,
+                  'created_at', pi.created_at
+                )
+                ORDER BY
+                  pi.is_cover DESC,
+                  pi.display_order ASC,
+                  pi.created_at ASC
+              )
+              FROM project_images pi
+              WHERE pi.project_id = p.id
+            ),
+            '[]'::json
+          )
+        END AS images
 
       FROM projects p
 
