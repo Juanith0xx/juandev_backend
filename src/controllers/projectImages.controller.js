@@ -43,7 +43,7 @@ const cleanupStoredAsset = async (
     };
   } catch (error) {
     console.error(
-      "Error limpiando archivo de Storage:",
+      "Error limpiando archivo de Vercel Blob:",
       error
     );
 

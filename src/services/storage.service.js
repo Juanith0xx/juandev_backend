@@ -1,26 +1,21 @@
-const getStorageConfig = () => {
-  const supabaseUrl =
-    process.env.SUPABASE_URL
-      ?.trim()
-      .replace(/\/$/, "");
+import {
+  del,
+  put,
+} from "@vercel/blob";
 
-  const serviceRoleKey =
+/* ============================================
+   CONFIGURACIÓN
+============================================ */
+
+const getStorageToken = () => {
+  const token =
     process.env
-      .SUPABASE_SERVICE_ROLE_KEY
+      .BLOB_READ_WRITE_TOKEN
       ?.trim();
 
-  const bucket =
-    process.env
-      .SUPABASE_STORAGE_BUCKET
-      ?.trim();
-
-  if (
-    !supabaseUrl ||
-    !serviceRoleKey ||
-    !bucket
-  ) {
+  if (!token) {
     const error = new Error(
-      "Supabase Storage no está configurado"
+      "Vercel Blob no está configurado"
     );
 
     error.statusCode = 503;
@@ -28,66 +23,30 @@ const getStorageConfig = () => {
     throw error;
   }
 
-  return {
-    supabaseUrl,
-    serviceRoleKey,
-    bucket,
-  };
+  return token;
 };
 
-const encodeStoragePath = (
-  value
-) => {
-  return value
-    .split("/")
-    .filter(Boolean)
-    .map(encodeURIComponent)
-    .join("/");
-};
-
-const readErrorResponse = async (
-  response
-) => {
-  const text =
-    await response.text();
-
-  if (!text) {
-    return `HTTP ${response.status}`;
-  }
-
-  try {
-    const parsed = JSON.parse(text);
-
-    return (
-      parsed.message ||
-      parsed.error ||
-      text
-    );
-  } catch {
-    return text;
-  }
-};
+/* ============================================
+   ESTADO DEL STORAGE
+============================================ */
 
 export const getStorageStatus = () => {
   const configured = Boolean(
-    process.env.SUPABASE_URL?.trim() &&
-      process.env
-        .SUPABASE_SERVICE_ROLE_KEY
-        ?.trim() &&
-      process.env
-        .SUPABASE_STORAGE_BUCKET
-        ?.trim()
+    process.env
+      .BLOB_READ_WRITE_TOKEN
+      ?.trim()
   );
 
   return {
     configured,
-    bucket:
-      configured
-        ? process.env
-            .SUPABASE_STORAGE_BUCKET
-        : null,
+    provider: "vercel_blob",
+    access: "public",
   };
 };
+
+/* ============================================
+   SUBIR ARCHIVO
+============================================ */
 
 export const uploadStorageObject =
   async ({
@@ -95,146 +54,162 @@ export const uploadStorageObject =
     path,
     contentType,
   }) => {
-    const {
-      supabaseUrl,
-      serviceRoleKey,
-      bucket,
-    } = getStorageConfig();
+    const token =
+      getStorageToken();
 
-    const encodedPath =
-      encodeStoragePath(path);
+    try {
+      const blob = await put(
+        path,
+        buffer,
+        {
+          access: "public",
+          token,
+          contentType,
+          addRandomSuffix: false,
+          allowOverwrite: false,
+          cacheControlMaxAge: 3600,
+        }
+      );
 
-    const response = await fetch(
-      `${supabaseUrl}/storage/v1/object/${encodeURIComponent(
-        bucket
-      )}/${encodedPath}`,
-      {
-        method: "POST",
-        headers: {
-          apikey: serviceRoleKey,
-          Authorization:
-            `Bearer ${serviceRoleKey}`,
-          "Content-Type": contentType,
-          "x-upsert": "false",
-          "cache-control":
-            "3600",
-        },
-        body: buffer,
-      }
-    );
-
-    if (!response.ok) {
-      const detail =
-        await readErrorResponse(
-          response
-        );
+      return {
+        path: blob.pathname,
+        public_url: blob.url,
+        download_url:
+          blob.downloadUrl || null,
+        content_type:
+          blob.contentType ||
+          contentType ||
+          null,
+        etag:
+          blob.etag || null,
+        provider:
+          "vercel_blob",
+      };
+    } catch (cause) {
+      console.error(
+        "Error Vercel Blob put:",
+        cause
+      );
 
       const error = new Error(
-        `Error subiendo archivo a Supabase Storage: ${detail}`
+        `Error subiendo archivo a Vercel Blob: ${
+          cause?.message ||
+          "error desconocido"
+        }`
       );
 
       error.statusCode =
-        response.status >= 400 &&
-        response.status < 500
-          ? 400
-          : 502;
+        cause?.statusCode ||
+        cause?.status ||
+        502;
 
       throw error;
     }
-
-    return {
-      path,
-      bucket,
-      public_url:
-        `${supabaseUrl}/storage/v1/object/public/${encodeURIComponent(
-          bucket
-        )}/${encodedPath}`,
-    };
   };
+
+/* ============================================
+   ELIMINAR ARCHIVO
+============================================ */
 
 export const deleteStorageObject =
-  async (path) => {
-    const {
-      supabaseUrl,
-      serviceRoleKey,
-      bucket,
-    } = getStorageConfig();
-
-    const encodedPath =
-      encodeStoragePath(path);
-
-    const response = await fetch(
-      `${supabaseUrl}/storage/v1/object/${encodeURIComponent(
-        bucket
-      )}/${encodedPath}`,
-      {
-        method: "DELETE",
-        headers: {
-          apikey: serviceRoleKey,
-          Authorization:
-            `Bearer ${serviceRoleKey}`,
-        },
-      }
-    );
+  async (urlOrPathname) => {
+    const token =
+      getStorageToken();
 
     if (
-      !response.ok &&
-      response.status !== 404
+      !urlOrPathname ||
+      !String(
+        urlOrPathname
+      ).trim()
     ) {
-      const detail =
-        await readErrorResponse(
-          response
-        );
-
       const error = new Error(
-        `Error eliminando archivo de Supabase Storage: ${detail}`
+        "Debes indicar el archivo que deseas eliminar"
       );
 
-      error.statusCode =
-        response.status >= 400 &&
-        response.status < 500
-          ? 400
-          : 502;
+      error.statusCode = 400;
 
       throw error;
     }
 
-    return {
-      deleted: true,
-      path,
-    };
+    const target =
+      String(
+        urlOrPathname
+      ).trim();
+
+    try {
+      await del(
+        target,
+        {
+          token,
+        }
+      );
+
+      return {
+        deleted: true,
+        path: target,
+        provider:
+          "vercel_blob",
+      };
+    } catch (cause) {
+      console.error(
+        "Error Vercel Blob del:",
+        cause
+      );
+
+      const error = new Error(
+        `Error eliminando archivo de Vercel Blob: ${
+          cause?.message ||
+          "error desconocido"
+        }`
+      );
+
+      error.statusCode =
+        cause?.statusCode ||
+        cause?.status ||
+        502;
+
+      throw error;
+    }
   };
+
+/* ============================================
+   VALIDAR URL PÚBLICA DE VERCEL BLOB
+
+   Mantenemos este nombre para no romper
+   projectImages.controller.js.
+
+   Retornamos la URL completa porque del()
+   acepta URL o pathname.
+============================================ */
 
 export const storagePathFromPublicUrl = (
   publicUrl
 ) => {
-  const {
-    supabaseUrl,
-    bucket,
-  } = getStorageConfig();
-
-  const prefix =
-    `${supabaseUrl}/storage/v1/object/public/${encodeURIComponent(
-      bucket
-    )}/`;
-
   if (
-    !publicUrl?.startsWith(
-      prefix
-    )
+    !publicUrl ||
+    typeof publicUrl !== "string"
   ) {
     return null;
   }
 
-  const encodedPath =
-    publicUrl.slice(
-      prefix.length
-    );
+  try {
+    const url =
+      new URL(
+        publicUrl.trim()
+      );
 
-  return encodedPath
-    .split("/")
-    .map((part) =>
-      decodeURIComponent(part)
-    )
-    .join("/");
+    const isVercelBlob =
+      url.protocol === "https:" &&
+      url.hostname.endsWith(
+        ".blob.vercel-storage.com"
+      );
+
+    if (!isVercelBlob) {
+      return null;
+    }
+
+    return url.toString();
+  } catch {
+    return null;
+  }
 };
