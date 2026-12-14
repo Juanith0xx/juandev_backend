@@ -14,6 +14,7 @@ import {
   globalRateLimiter,
 } from "./src/middleware/rateLimit.middleware.js";
 
+import labRoutes from "./src/routes/lab.routes.js";
 import healthRoutes from "./src/routes/health.routes.js";
 import authRoutes from "./src/routes/auth.routes.js";
 import projectRoutes from "./src/routes/projects.routes.js";
@@ -106,6 +107,9 @@ app.use(
     credentials: true,
   })
 );
+
+// Lab: CORS y seguridad global ya aplicados; parser propio de 8 KB.
+app.use("/api/lab", labRoutes);
 
 /* ============================================
    BODY PARSERS
