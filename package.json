@@ -5,7 +5,7 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
-    "dev": "nodemon server.js",
+    "dev": "node --env-file=.env --watch server.js",
     "start": "node server.js",
     "seed:admin": "node database/seeds/createAdmin.js",
     "migrate": "node database/migrate.js",
@@ -20,21 +20,23 @@
   "author": "Juan Estay Rodriguez",
   "license": "ISC",
   "dependencies": {
-    "@vercel/blob": "^2.8.0",
+    "@vercel/blob": "^2.9.0",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
-    "express": "^5.2.1",
+    "express": "^5.3.0",
     "googleapis": "^176.0.0",
-    "helmet": "^8.3.0",
+    "helmet": "^8.3.1",
     "jsonwebtoken": "^9.0.3",
-    "morgan": "^1.11.0",
-    "pg": "^8.23.0"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.14"
+    "morgan": "^1.12.1",
+    "pg": "^8.23.1"
   },
   "engines": {
     "node": ">=20"
+  },
+  "overrides": {
+    "@vercel/cli-config": {
+      "zod": "4.6.6"
+    }
   }
 }
