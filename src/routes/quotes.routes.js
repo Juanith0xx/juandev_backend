@@ -1,3 +1,4 @@
+import { quoteMail } from "../services/quoteMail.js";
 import * as gmail from "../services/gmail.js";
 import { proposalPages, validProposal } from "../services/proposal.js";
 import {calculate} from "../services/quoteMath.js";
@@ -136,6 +137,10 @@ router.post("/:action", async (req, res) => {
       (payments.length && payments.reduce((sum,m) => sum + Math.round(m.percent * 100),0) !== 10000)) {
     return res.status(400).json({message:"Revisa los ajustes y el reparto de pagos."});
   }
+  if (send && ((q.subject !== undefined && !text(q.subject, 150)) ||
+      (q.body !== undefined && (typeof q.body !== "string" || !q.body.trim() || q.body.length > 4000)))) {
+    return res.status(400).json({message:"Revisa el asunto y el mensaje."});
+  }
   const token = send && await gmail.connection(req.user.id);
   if (send && gmail.sender() && !token) return res.status(503).json({message:"Conecta Gmail para enviar."});
   if (send && !token && !configured()) return res.status(503).json({message:"Falta configurar SMTP en el servidor."});
@@ -145,8 +150,8 @@ router.post("/:action", async (req, res) => {
     if (!send) return res.attachment(filename).set("Cache-Control","no-store").send(content);
     const message = {
       from: { name: "Juan Estay", address: gmail.sender() || process.env.SMTP_FROM },
-      to: q.email, subject: (q.proposal ? "Propuesta comercial " : "Cotización ") + q.ref + " | JUAN.DEV",
-      text: `Hola, ${q.client}:\n\nTe adjunto la ${q.proposal ? "propuesta comercial" : "cotización"} solicitada. Si tienes dudas o quieres avanzar, puedes responder a este correo.\n\nSaludos,\nJuan Estay`,
+      to: q.email,
+      ...quoteMail(q),
       attachments: [{ filename, content, contentType:"application/pdf" }],
     };
     if (token) await gmail.sendGmail(token,message);
