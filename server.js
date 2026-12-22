@@ -1,3 +1,4 @@
+import quoteCatalogRoutes from "./src/routes/quoteCatalog.routes.js";
 import "dotenv/config";
 
 import express from "express";
@@ -16,6 +17,7 @@ import {
 
 import labRoutes from "./src/routes/lab.routes.js";
 import healthRoutes from "./src/routes/health.routes.js";
+import quotesRoutes from "./src/routes/quotes.routes.js";
 import authRoutes from "./src/routes/auth.routes.js";
 import projectRoutes from "./src/routes/projects.routes.js";
 import technologyRoutes from "./src/routes/technologies.routes.js";
@@ -145,7 +147,7 @@ if (
       */
       skip: (req) =>
         req.path ===
-        "/api/google-calendar/oauth/callback",
+        "/api/google-calendar/oauth/callback" || req.path === "/api/quotes/gmail/callback",
     })
   );
 }
@@ -153,6 +155,9 @@ if (
 /* ============================================
    RUTA PRINCIPAL
 ============================================ */
+
+app.use("/api/quote-catalog", quoteCatalogRoutes);
+app.use("/api/quotes", quotesRoutes);
 
 app.get("/", (req, res) => {
   return res.status(200).json({
@@ -312,9 +317,11 @@ app.use(
    SERVIDOR
 ============================================ */
 
-const server = app.listen(
-  PORT,
-  () => {
+const server = app.listen(PORT, (error) => {
+    if (error) {
+      console.error(`No se pudo iniciar la API en el puerto ${PORT}:`, error.message);
+      process.exit(1);
+    }
     console.log("");
     console.log(
       "====================================="

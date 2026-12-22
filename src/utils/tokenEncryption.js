@@ -6,9 +6,7 @@ const ALGORITHM = "aes-256-gcm";
    GET ENCRYPTION KEY
 ============================================ */
 
-const getEncryptionKey = () => {
-  const rawKey =
-    process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
+const getEncryptionKey = (rawKey = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY) => {
 
   if (!rawKey) {
     throw new Error(
@@ -34,12 +32,12 @@ const getEncryptionKey = () => {
    ENCRYPT
 ============================================ */
 
-export const encryptToken = (value) => {
+export const encryptToken = (value, secret) => {
   if (!value) {
     return null;
   }
 
-  const key = getEncryptionKey();
+  const key = getEncryptionKey(secret);
 
   const iv = crypto.randomBytes(12);
 
@@ -72,7 +70,7 @@ export const encryptToken = (value) => {
 ============================================ */
 
 export const decryptToken = (
-  encryptedValue
+  encryptedValue, secret
 ) => {
   if (!encryptedValue) {
     return null;
@@ -94,7 +92,7 @@ export const decryptToken = (
     );
   }
 
-  const key = getEncryptionKey();
+  const key = getEncryptionKey(secret);
 
   const decipher =
     crypto.createDecipheriv(

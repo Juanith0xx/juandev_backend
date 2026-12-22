@@ -80,8 +80,9 @@ const run = async () => {
           "utf8"
         );
 
-      const fileChecksum =
-        checksum(sql);
+      // Accept historical checksums from both Windows and Unix checkouts.
+      const normalized = sql.replaceAll("\r\n", "\n");
+      const fileChecksum = checksum(normalized);
 
       const applied =
         await client.query(
@@ -99,11 +100,9 @@ const run = async () => {
       if (
         applied.rows.length > 0
       ) {
-        if (
-          applied.rows[0]
-            .checksum !==
-          fileChecksum
-        ) {
+        const previous = applied.rows[0].checksum;
+        if (previous !== fileChecksum && previous !== checksum(sql) &&
+            previous !== checksum(normalized.replaceAll("\n", "\r\n"))) {
           throw new Error(
             `La migración ${filename} ya fue aplicada, pero su contenido cambió`
           );
