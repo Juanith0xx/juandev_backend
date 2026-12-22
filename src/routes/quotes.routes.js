@@ -1,4 +1,4 @@
-import { quoteMail } from "../services/quoteMail.js";
+import { quoteMail, signature } from "../services/quoteMail.js";
 import * as gmail from "../services/gmail.js";
 import { proposalPages, validProposal } from "../services/proposal.js";
 import {calculate} from "../services/quoteMath.js";
@@ -22,7 +22,7 @@ const configured = () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER 
 router.get("/status", async (req,res) => {
   const connected = Boolean(await gmail.connection(req.user.id));
   res.set("Cache-Control","no-store").json({mail:gmail.sender() ? connected : configured(),
-    sender:gmail.sender(), ready:gmail.ready(), connected});
+     signature, sender:gmail.sender(), ready:gmail.ready(), connected});
 });
 
 // Vector paths from public/juan-dev.svg, using the dark header palette.
@@ -148,11 +148,12 @@ router.post("/:action", async (req, res) => {
     const content = await quotePDF(q);
     const filename = q.ref + ".pdf";
     if (!send) return res.attachment(filename).set("Cache-Control","no-store").send(content);
+    const mail = quoteMail(q);
     const message = {
       from: { name: "Juan Estay", address: gmail.sender() || process.env.SMTP_FROM },
       to: q.email,
-      ...quoteMail(q),
-      attachments: [{ filename, content, contentType:"application/pdf" }],
+      ...mail,
+      attachments: [...mail.attachments, { filename, content, contentType:"application/pdf" }],
     };
     if (token) await gmail.sendGmail(token,message);
     else {
