@@ -17,6 +17,7 @@ import {
 
 import labRoutes from "./src/routes/lab.routes.js";
 import healthRoutes from "./src/routes/health.routes.js";
+import crmRoutes from "./src/routes/crm.routes.js";
 import quotesRoutes from "./src/routes/quotes.routes.js";
 import authRoutes from "./src/routes/auth.routes.js";
 import projectRoutes from "./src/routes/projects.routes.js";
@@ -157,6 +158,7 @@ if (
 ============================================ */
 
 app.use("/api/quote-catalog", quoteCatalogRoutes);
+app.use("/api/crm", crmRoutes);
 app.use("/api/quotes", quotesRoutes);
 
 app.get("/", (req, res) => {

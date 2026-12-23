@@ -1,13 +1,35 @@
 import db from "../config/db.js";
 import { calculate } from "./quoteMath.js";
 
+// Persist the quote and its stage in one statement, scoped to the same administrator.
+const track = `, contact AS (
+  SELECT user_id,lower(trim(snapshot->>'email')) AS email,stage FROM changed
+), moved AS (
+  INSERT INTO crm_profiles(user_id,email,details)
+  SELECT user_id,email,jsonb_build_object('status',stage) FROM contact c
+  WHERE email<>'' AND stage IS NOT NULL AND (
+    stage='WON' OR NOT EXISTS (
+      SELECT 1 FROM quote_versions q WHERE q.user_id=c.user_id AND q.revision_rank=1
+        AND lower(trim(q.snapshot->>'email'))=c.email AND q.status='accepted'
+    ) AND NOT EXISTS (SELECT 1 FROM leads l WHERE lower(trim(l.email))=c.email AND l.status='WON')
+  )
+  ON CONFLICT(user_id,email) DO UPDATE SET
+    details=crm_profiles.details || excluded.details,updated_at=clock_timestamp()
+  WHERE crm_profiles.details->>'status' IS DISTINCT FROM 'WON' OR excluded.details->>'status'='WON'
+  RETURNING details->>'status' AS stage
+)
+SELECT (SELECT stage FROM moved) AS stage FROM changed`;
+
 export async function archive(user, action, q, issuedAt=null) {
   const {ref,client,email,phone,days,currency,items,notes,proposal,percentages,payments,plan,costs} = q;
   const factor = currency === "UF" ? 100 : 1;
   const base = items.reduce((sum,i) => sum + Math.round(Math.round(i.rate*factor)*Math.round(i.qty*100)/100),0);
   const total = calculate(base,percentages,payments).total/factor;
   const snapshot = {ref,client,email,phone,days,currency,items,notes,proposal,percentages,payments,plan,costs};
-  await db.query("INSERT INTO quote_history(user_id,action,total,snapshot,status,issued_at) VALUES ($1,$2,$3,$4,$5,$6)",
+  await db.query(`WITH changed AS (
+    INSERT INTO quote_history(user_id,action,total,snapshot,status,issued_at) VALUES ($1,$2,$3,$4,$5,$6)
+    RETURNING user_id,snapshot,CASE WHEN status='sent' THEN 'QUOTATION' END AS stage
+  )`+track,
     [user,action,total,snapshot,action==="sent" ? "sent" : "draft",issuedAt]);
 }
 
@@ -25,10 +47,16 @@ export async function changeStatus(req,res) {
   const {status,reason=""} = req.body || {};
   if (!isId(req.params.id) || !states.slice(0,4).includes(status) ||
       typeof reason !== "string" || reason.length>300) return res.sendStatus(400);
-  const result = await db.query(`UPDATE quote_history h SET status=$3,rejection_reason=$4
-    FROM quote_versions v WHERE h.id=v.id AND v.user_id=$1 AND v.id=$2 AND v.revision_rank=1`,
-    [req.user.id,req.params.id,status,status==="rejected" ? reason.trim() || null : null]);
-  res.sendStatus(result.rowCount ? 204 : 404);
+  const stage = status==="accepted" ? "WON" : status==="sent" ? "QUOTATION" :
+    status==="rejected" && req.body.markLost===true ? "LOST" : null;
+  const result = await db.query(`WITH changed AS (
+    UPDATE quote_history h SET status=$3,rejection_reason=$4
+    FROM quote_versions v WHERE h.id=v.id AND v.user_id=$1 AND v.id=$2 AND v.revision_rank=1
+    RETURNING h.user_id,h.snapshot,$5::text AS stage
+  )`+track,
+    [req.user.id,req.params.id,status,status==="rejected" ? reason.trim() || null : null,stage]);
+  if (!result.rowCount) return res.sendStatus(404);
+  res.json(result.rows[0]);
 }
 
 export async function history(req,res) {
