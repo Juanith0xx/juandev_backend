@@ -1,3 +1,4 @@
+import commercialProjects from "./src/routes/commercialProjects.routes.js";
 import quoteCatalogRoutes from "./src/routes/quoteCatalog.routes.js";
 import "dotenv/config";
 
@@ -158,6 +159,7 @@ if (
 ============================================ */
 
 app.use("/api/quote-catalog", quoteCatalogRoutes);
+app.use("/api/commercial-projects",commercialProjects);
 app.use("/api/crm", crmRoutes);
 app.use("/api/quotes", quotesRoutes);
 

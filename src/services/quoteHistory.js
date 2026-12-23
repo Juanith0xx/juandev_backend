@@ -65,7 +65,9 @@ export async function history(req,res) {
   if (!Number.isSafeInteger(offset) || offset<0 || (status && !states.includes(status))) return res.sendStatus(400);
   const search = String(req.query.search || "").trim().slice(0,100);
   const {rows} = await db.query(`WITH matches AS (
-    SELECT id,created_at,action,total,snapshot,commercial_status AS status,rejection_reason,
+    SELECT id,created_at,action,total,snapshot,
+      (SELECT p.id FROM commercial_projects p WHERE p.user_id=$1 AND p.ref=quote_versions.snapshot->>'ref') AS project_id,
+      commercial_status AS status,rejection_reason,
       to_char(deadline,'DD/MM/YYYY') AS deadline,
       deadline < (now() AT TIME ZONE 'America/Santiago')::date AS outdated, revision_rank=1 AS current
     FROM quote_versions WHERE user_id=$1 AND strpos(lower(concat_ws(' ',snapshot->>'client',

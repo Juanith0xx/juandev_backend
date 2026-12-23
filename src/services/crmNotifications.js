@@ -20,6 +20,12 @@ export async function notifications(req,res) {
         NULL,lower(trim(client_email)),booking_date,to_char(start_time,'HH24:MI'),'Reunión',NULL
       FROM bookings,clock WHERE status='CONFIRMED'
         AND booking_date+end_time>local_now AND booking_date<=local_now::date+1
+      UNION ALL
+      SELECT 'delivery:'||p.id||':'||p.deadline,'delivery',p.name,p.ref,
+        lower(trim(q.snapshot->>'email')),p.deadline,NULL,NULL,NULL
+      FROM commercial_projects p JOIN quote_history q ON p.quote_id=q.id AND p.user_id=q.user_id
+      CROSS JOIN clock WHERE p.user_id=$1 AND p.stage NOT IN ('done','cancelled')
+        AND p.deadline<=local_now::date+3
     )
     SELECT a.id,kind,name,ref,a.email,channel,task,p.details->>'status' AS stage,to_char(due,'DD/MM/YYYY') AS date,hour,
       due<local_now::date AS overdue FROM alerts a CROSS JOIN clock
