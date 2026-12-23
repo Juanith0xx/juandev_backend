@@ -1,3 +1,4 @@
+import { archive, history, changeStatus, findVersion } from "../services/quoteHistory.js";
 import { quoteMail, signature } from "../services/quoteMail.js";
 import * as gmail from "../services/gmail.js";
 import { proposalPages, validProposal } from "../services/proposal.js";
@@ -11,6 +12,8 @@ import { adminMiddleware } from "../middleware/admin.middleware.js";
 const router = Router();
 router.get("/gmail/callback",gmail.callback);
 router.use(authMiddleware, adminMiddleware);
+router.get("/history",history);
+router.patch("/history/:id",changeStatus);
 router.post("/gmail/connect",gmail.connect);
 router.delete("/gmail",gmail.disconnect);
 
@@ -42,7 +45,7 @@ function drawLogo(doc, lime, ink) {
   doc.restore();
 }
 
-export function quotePDF(q) {
+export function quotePDF(q, issuedAt = new Date()) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 0 });
     const chunks = [];
@@ -67,7 +70,7 @@ export function quotePDF(q) {
     write("CLIENTE", 40, 140, 280, 9, green, true);
     write(q.client, 40, 159, 310, 16, ink, true);
     write(q.email || "", 40, 184, 310);
-    write("Emisión: " + new Date().toLocaleDateString("es-CL", {timeZone:"America/Santiago"}), 360, 154, 195, 11, ink, false, "right");
+    write("Emisión: " + issuedAt.toLocaleDateString("es-CL", {timeZone:"America/Santiago"}), 360, 154, 195, 11, ink, false, "right");
     write("Vigencia: " + q.days + " días", 360, 176, 195, 11, ink, false, "right");
     doc.rect(40, 224, 515, 32).fill("#e7ebe4");
     const columns = [[50,232],[288,52],[346,90],[442,103]];
@@ -116,11 +119,25 @@ export function quotePDF(q) {
 }
 
 router.post("/:action", async (req, res) => {
-  const q = req.body;
+  let q = req.body;
+  let issuedAt;
+  if (q?.historyId) {
+    const version = await findVersion(req.user.id,q.historyId);
+    if (!version) return res.sendStatus(404);
+    if (req.params.action === "email" && (version.revision_rank !== "1" ||
+        version.outdated || !["draft","sent"].includes(version.status))) {
+      return res.status(409).json({message:"Esta versión ya no está vigente. Duplica la cotización para enviarla de nuevo."});
+    }
+    issuedAt = version.issued_at || version.created_at;
+    const {email,subject,body,theme} = q;
+    q = {...version.snapshot,subject,body,theme};
+    if (req.params.action === "email") q.email = email;
+  }
   const send = req.params.action === "email";
-  if (!send && req.params.action !== "pdf") return res.sendStatus(404);
+  const save = req.params.action === "save";
+  if (!save && !send && req.params.action !== "pdf") return res.sendStatus(404);
   if (q?.proposal !== undefined && !validProposal(q.proposal)) return res.status(400).json({message:"Completa los apartados de la propuesta."});
-  if (!q || !text(q.client, 60) || !text(q.ref, 30) || !/^[A-Za-z0-9-]+$/.test(q.ref) ||
+  if (!q || (q.phone !== undefined && (typeof q.phone !== "string" || !/^[0-9+() .-]{0,30}$/.test(q.phone))) || !text(q.client, 60) || !text(q.ref, 30) || !/^[A-Za-z0-9-]+$/.test(q.ref) ||
       !["UF","CLP"].includes(q.currency) || !Number.isInteger(q.days) || q.days < 1 || q.days > 365 ||
       typeof q.notes !== "string" || q.notes.length > 300 || ((send || q.email) && !email(q.email)) ||
       !Array.isArray(q.items) || !q.items.length || q.items.length > 8 ||
@@ -141,12 +158,23 @@ router.post("/:action", async (req, res) => {
       (q.body !== undefined && (typeof q.body !== "string" || !q.body.trim() || q.body.length > 4000)))) {
     return res.status(400).json({message:"Revisa el asunto y el mensaje."});
   }
+  if ((q.costs !== undefined && (!Array.isArray(q.costs) || q.costs.length !== 4 ||
+      !q.costs.every(v => ["string","number"].includes(typeof v) && Number.isFinite(Number(v)) && Number(v)>=0))) ||
+      (q.plan !== undefined && !text(q.plan,40))) return res.status(400).json({message:"Revisa los costos y el plan."});
+  if (save) {
+    await archive(req.user.id,"saved",q);
+    return res.status(201).json({saved:true});
+  }
   const token = send && await gmail.connection(req.user.id);
   if (send && gmail.sender() && !token) return res.status(503).json({message:"Conecta Gmail para enviar."});
   if (send && !token && !configured()) return res.status(503).json({message:"Falta configurar SMTP en el servidor."});
   try {
-    const content = await quotePDF(q);
+    const content = await quotePDF(q,issuedAt);
     const filename = q.ref + ".pdf";
+    if (!send && q.archive === true) {
+      const saved = await archive(req.user.id,"pdf",q).then(()=>true,()=>false);
+      res.set("X-Quote-Saved",String(saved)).set("Access-Control-Expose-Headers","X-Quote-Saved");
+    }
     if (!send) return res.attachment(filename).set("Cache-Control","no-store").send(content);
     const mail = quoteMail(q);
     const message = {
@@ -164,7 +192,8 @@ router.post("/:action", async (req, res) => {
       });
       await transport.sendMail(message);
     }
-    res.json({sent:true});
+    const saved = await archive(req.user.id,"sent",q,issuedAt).then(()=>true,()=>false);
+    res.json({sent:true,saved});
   } catch (error) {
     if (error instanceof RangeError) return res.status(400).json({message:error.message});
     res.status(502).json({message: send ? "No se pudo enviar. Revisa la conexión del correo y los permisos de envío." : "Error al generar el PDF."});
