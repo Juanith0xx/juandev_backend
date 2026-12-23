@@ -1,3 +1,4 @@
+import {costEntry} from "../services/projectCosts.js";
 import * as gmail from "../services/gmail.js";
 import {reportDelivery} from "../services/reportDelivery.js";
 import {projectReport} from "../services/projectReport.js";
@@ -18,7 +19,7 @@ router.get("/",async(req,res)=>{
   const {rows}=await db.query(`SELECT p.id,p.name,p.ref,p.stage,p.progress,${req.query?.summary==="1"?"NULL":"p.workflow"} AS workflow,p.events,p.revision,
     to_char(p.starts,'YYYY-MM-DD') AS starts,to_char(p.deadline,'YYYY-MM-DD') AS deadline,
     q.snapshot->>'client' AS client,q.snapshot->>'email' AS email,q.snapshot->>'currency' AS currency,
-    q.snapshot->'payments' AS plan,q.total,p.paid,q.total-p.paid AS balance
+    q.snapshot->'costs' AS costs,q.snapshot->'payments' AS plan,q.total,p.paid,q.total-p.paid AS balance
     FROM commercial_projects p JOIN quote_history q ON q.id=p.quote_id AND q.user_id=p.user_id
     WHERE p.user_id=$1 AND ($2::text IS NULL OR p.ref=$2) ORDER BY p.updated_at DESC`,[req.user.id,typeof req.query?.ref==="string"?req.query.ref:null]);
   res.set("Cache-Control","no-store").json(rows);
@@ -59,7 +60,22 @@ router.patch("/:id",async(req,res)=>{
     return res.sendStatus(400);
   const params=[req.user.id,req.params.id,revision];
   let result;
-  if(action==="workflow"){
+  if(action==="cost"||action==="voidCost"){
+    const {target,phaseIndex}=req.body;
+    const entry=action==="cost"?costEntry(req.body):uuid(target)?{action,target}:null;
+    if(!entry || (phaseIndex!=null && (!Number.isInteger(phaseIndex)||phaseIndex<0||phaseIndex>=30)))
+      return res.status(400).json({message:"Revisa la fecha, el monto y la etapa del registro."});
+    result=await db.query(`UPDATE commercial_projects SET
+      events=jsonb_build_array($4::jsonb || jsonb_build_object('at',now(),
+        'phase',workflow->'phases'->($5::int)->>'name')) || events,
+      revision=revision+1,updated_at=now()
+      WHERE user_id=$1 AND id=$2 AND revision=$3 AND stage<>'cancelled'
+        AND ($5::int IS NULL OR workflow->'phases'->($5::int)->>'name' IS NOT NULL)
+        AND ($6::text IS NULL OR (
+          events @> jsonb_build_array(jsonb_build_object('action','cost','id',$6::text))
+          AND NOT events @> jsonb_build_array(jsonb_build_object('action','voidCost','target',$6::text))))
+      RETURNING events,revision`,[...params,entry,action==="cost"?phaseIndex:null,action==="voidCost"?target:null]);
+  }else if(action==="workflow"){
     const parsed=parseWorkflow(req.body.workflow);
     if(!parsed)return res.status(400).json({message:"Revisa los nombres, fechas, tareas y hallazgos. Las etapas deben sumar 100 %."});
     const {workflow,progress,completed,count}=parsed;
