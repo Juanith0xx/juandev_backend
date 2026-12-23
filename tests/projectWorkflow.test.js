@@ -32,3 +32,17 @@ test("Rechaza pesos, fechas y tareas inválidos",()=>{
     assert.equal(parseWorkflow(p),null);
   }
 });
+
+test("Conserva hallazgos sin alterar el avance ni copiarlos a plantillas",()=>{
+  const p=plan();
+  const item={title:"Contraste",priority:"Alta",description:"Texto tenue",recommendation:"Oscurecer texto",image:""};
+  p.phases[0].findings=[item];
+  const parsed=parseWorkflow(p);
+  assert.equal(parsed.progress,40);
+  assert.deepEqual(parsed.workflow.phases[0].findings,[item]);
+  assert.deepEqual(parseWorkflow(p,true).workflow.phases[0].findings,[]);
+  for(const bad of [{title:" "},{priority:"Otra"},{image:"data:image/svg+xml;base64,abc"},{description:"x".repeat(1501)}]){
+    p.phases[0].findings=[{...item,...bad}];
+    assert.equal(parseWorkflow(p),null);
+  }
+});

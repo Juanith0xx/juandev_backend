@@ -14,11 +14,10 @@ const themes = {
   light: {bg:"#f2f4ef",card:"#ffffff",ink:"#162019",accent:"#386019"},
 };
 
-export function quoteMail(q) {
+export function quoteMail(q, type = q.proposal ? "Propuesta comercial" : "Cotización") {
   const mode = q.theme === "dark" ? "dark" : "light";
   const {bg,card,ink,accent} = themes[mode];
   const {name,role,email,phone,linkedin,github,portfolio} = signature;
-  const type = q.proposal ? "Propuesta comercial" : "Cotización";
   const subject = q.subject?.trim() || type + " " + q.ref + " | JUAN.DEV";
   const body = q.body?.trim() || `Hola,\n\nAdjunto la ${type.toLowerCase()} para ${q.client}. Si tienes alguna consulta, puedes responder a este correo.\n\nSaludos cordiales,`;
   const text = [body,"",name,role,email,phone,linkedin,github,portfolio].join("\n");

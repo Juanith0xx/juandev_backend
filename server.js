@@ -114,6 +114,7 @@ app.use(
 
 // Lab: CORS y seguridad global ya aplicados; parser propio de 8 KB.
 app.use("/api/lab", labRoutes);
+app.use("/api/commercial-projects",commercialProjects);
 
 /* ============================================
    BODY PARSERS
@@ -159,7 +160,7 @@ if (
 ============================================ */
 
 app.use("/api/quote-catalog", quoteCatalogRoutes);
-app.use("/api/commercial-projects",commercialProjects);
+
 app.use("/api/crm", crmRoutes);
 app.use("/api/quotes", quotesRoutes);
 

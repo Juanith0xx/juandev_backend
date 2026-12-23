@@ -1,22 +1,26 @@
+import * as gmail from "../services/gmail.js";
+import {reportDelivery} from "../services/reportDelivery.js";
+import {projectReport} from "../services/projectReport.js";
 import {parseWorkflow} from "../services/projectWorkflow.js";
-import {Router} from "express";
+import {Router,json} from "express";
 import db from "../config/db.js";
 import {authMiddleware} from "../middleware/auth.middleware.js";
 import {adminMiddleware} from "../middleware/admin.middleware.js";
 
 const router=Router();
 router.use(authMiddleware,adminMiddleware);
+router.use(json({limit:"6mb"}));
 const uuid=value=>typeof value==="string" && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value);
 const date=value=>value==="" || (typeof value==="string" && /^[1-9]\d{3}-\d\d-\d\d$/.test(value)
   && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value);
 
 router.get("/",async(req,res)=>{
-  const {rows}=await db.query(`SELECT p.id,p.name,p.ref,p.stage,p.progress,p.workflow,p.events,p.revision,
+  const {rows}=await db.query(`SELECT p.id,p.name,p.ref,p.stage,p.progress,${req.query?.summary==="1"?"NULL":"p.workflow"} AS workflow,p.events,p.revision,
     to_char(p.starts,'YYYY-MM-DD') AS starts,to_char(p.deadline,'YYYY-MM-DD') AS deadline,
     q.snapshot->>'client' AS client,q.snapshot->>'email' AS email,q.snapshot->>'currency' AS currency,
     q.snapshot->'payments' AS plan,q.total,p.paid,q.total-p.paid AS balance
     FROM commercial_projects p JOIN quote_history q ON q.id=p.quote_id AND q.user_id=p.user_id
-    WHERE p.user_id=$1 ORDER BY p.updated_at DESC`,[req.user.id]);
+    WHERE p.user_id=$1 AND ($2::text IS NULL OR p.ref=$2) ORDER BY p.updated_at DESC`,[req.user.id,typeof req.query?.ref==="string"?req.query.ref:null]);
   res.set("Cache-Control","no-store").json(rows);
 });
 
@@ -57,7 +61,7 @@ router.patch("/:id",async(req,res)=>{
   let result;
   if(action==="workflow"){
     const parsed=parseWorkflow(req.body.workflow);
-    if(!parsed)return res.status(400).json({message:"Revisa los nombres, fechas y tareas. Las etapas deben sumar 100 %."});
+    if(!parsed)return res.status(400).json({message:"Revisa los nombres, fechas, tareas y hallazgos. Las etapas deben sumar 100 %."});
     const {workflow,progress,completed,count}=parsed;
     const event={action,progress,completed,count,name:workflow.name};
     result=await db.query(`UPDATE commercial_projects SET workflow=$4,progress=$5,
@@ -98,4 +102,19 @@ router.patch("/:id",async(req,res)=>{
   if(!result.rowCount)return res.status(409).json({message:"El cambio no se aplicó. Revisa el estado, el saldo o si hay una versión más reciente."});
   res.json(result.rows[0]);
 });
+
+router.get("/:id/report",async(req,res)=>{
+  if(!uuid(req.params.id))return res.sendStatus(400);
+  const {rows:[project]}=await db.query(`SELECT p.name,p.ref,p.workflow,p.revision,q.snapshot->>'client' AS client
+    FROM commercial_projects p JOIN quote_history q ON q.id=p.quote_id AND q.user_id=p.user_id
+    WHERE p.user_id=$1 AND p.id=$2`,[req.user.id,req.params.id]);
+  if(!project)return res.sendStatus(404);
+  if(String(project.revision)!==req.query.revision)return res.sendStatus(409);
+  const parsed=parseWorkflow(project.workflow);
+  if(!parsed)return res.sendStatus(422);
+  const pdf=await projectReport({...project,...parsed});
+  res.set({"Cache-Control":"private, no-store","Content-Disposition":"inline; filename=Informe.pdf"})
+    .type("application/pdf").send(pdf);
+});
+router.post("/:id/report/email",(req,res,next)=>uuid(req.params.id)?next():res.sendStatus(400),reportDelivery(db,gmail));
 export default router;
