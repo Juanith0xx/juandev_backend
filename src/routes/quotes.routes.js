@@ -1,5 +1,5 @@
 import {validTax,taxSummary} from "../services/quoteTax.js";
-import { archive, history, changeStatus, findVersion } from "../services/quoteHistory.js";
+import { archive, history, deleteQuote, changeStatus, findVersion } from "../services/quoteHistory.js";
 import { quoteMail, signature } from "../services/quoteMail.js";
 import * as gmail from "../services/gmail.js";
 import { proposalPages, validProposal } from "../services/proposal.js";
@@ -15,6 +15,7 @@ router.get("/gmail/callback",gmail.callback);
 router.use(authMiddleware, adminMiddleware);
 router.get("/history",history);
 router.patch("/history/:id",changeStatus);
+router.delete("/history/:id",deleteQuote);
 router.post("/gmail/connect",gmail.connect);
 router.delete("/gmail",gmail.disconnect);
 

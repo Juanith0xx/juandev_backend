@@ -69,6 +69,7 @@ export async function history(req,res) {
   const search = String(req.query.search || "").trim().slice(0,100);
   const {rows} = await db.query(`WITH matches AS (
     SELECT id,created_at,action,total,snapshot,
+      (SELECT count(*)::int FROM quote_history h WHERE h.user_id=$1 AND h.snapshot->>'ref'=quote_versions.snapshot->>'ref') AS versions,
       (SELECT p.id FROM commercial_projects p WHERE p.user_id=$1 AND p.ref=quote_versions.snapshot->>'ref') AS project_id,
       commercial_status AS status,rejection_reason,
       to_char(deadline,'DD/MM/YYYY') AS deadline,
@@ -83,4 +84,25 @@ export async function history(req,res) {
     FROM matches`,[req.user.id,search,offset,req.query.versions==="true",status]);
   const {pending,accepted,entries=[]} = rows[0];
   res.set("Cache-Control","no-store").json({pending,accepted,rows:entries?.slice(0,10) || [],more:entries?.length>10});
+}
+
+export async function deleteQuote(req,res) {
+  const {id}=req.params;
+  const {ref,versions}=req.body || {};
+  if (!isId(id) || typeof ref!=="string" || !ref || !Number.isSafeInteger(versions) || versions<1)
+    return res.sendStatus(400);
+  try {
+    const result=await db.query(`
+      DELETE FROM quote_history h
+      WHERE h.user_id=$1 AND h.snapshot->>'ref'=$3
+        AND EXISTS (SELECT 1 FROM quote_versions v WHERE v.user_id=$1 AND v.id=$2
+          AND v.snapshot->>'ref'=$3 AND v.revision_rank=1)
+        AND (SELECT count(*) FROM quote_history WHERE user_id=$1 AND snapshot->>'ref'=$3)=$4
+        AND NOT EXISTS (SELECT 1 FROM commercial_projects WHERE user_id=$1 AND ref=$3)
+    `,[req.user.id,id,ref,versions]);
+    if(result.rowCount) return res.sendStatus(204);
+  } catch(error) {
+    if(error.code!=="23503") throw error;
+  }
+  return res.status(409).json({message:"La cotización cambió, ya no existe o tiene un proyecto asociado. Actualiza el historial."});
 }
