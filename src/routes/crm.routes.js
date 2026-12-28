@@ -1,3 +1,4 @@
+import {listActivities,saveActivity} from "../services/activities.js";
 import { notifications } from "../services/crmNotifications.js";
 import { Router } from "express";
 import db from "../config/db.js";
@@ -7,6 +8,8 @@ import { adminMiddleware } from "../middleware/admin.middleware.js";
 const stages = ["NEW","CONTACTED","MEETING","QUOTATION","WON","LOST"];
 const router = Router();
 router.use(authMiddleware,adminMiddleware);
+router.get("/activities",listActivities);
+router.post("/activities",saveActivity);
 router.get("/notifications",notifications);
 router.get("/", async (req,res)=>{
   const [profiles,leads,quotes,bookings] = await Promise.all([

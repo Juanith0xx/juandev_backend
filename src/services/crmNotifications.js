@@ -1,3 +1,4 @@
+import {activityNotices} from "./activities.js";
 import db from "../config/db.js";
 
 export async function notifications(req,res) {
@@ -33,5 +34,5 @@ export async function notifications(req,res) {
     ORDER BY CASE kind WHEN 'followup' THEN 1 WHEN 'meeting' THEN 2 ELSE 3 END,
       CASE WHEN kind='meeting' THEN due END,hour,due DESC,id
   `,[req.user.id]);
-  res.set("Cache-Control","no-store").json(rows);
+  res.set("Cache-Control","no-store").json([...(await activityNotices(req.user.id)),...rows]);
 }
