@@ -20,7 +20,7 @@ router.get("/",async(req,res)=>{
   const {rows}=await db.query(`SELECT p.id,p.name,p.ref,p.stage,p.progress,${req.query?.summary==="1"?"NULL":"p.workflow"} AS workflow,p.events,p.revision,
     to_char(p.starts,'YYYY-MM-DD') AS starts,to_char(p.deadline,'YYYY-MM-DD') AS deadline,
     q.snapshot->>'client' AS client,q.snapshot->>'email' AS email,q.snapshot->>'currency' AS currency,
-    q.snapshot->'costs' AS costs,q.snapshot->'payments' AS plan,q.total,p.paid,q.total-p.paid AS balance
+    q.snapshot->'breakdown' AS breakdown,q.snapshot->'costs' AS costs,q.snapshot->'payments' AS plan,q.total,p.paid,q.total-p.paid AS balance
     FROM commercial_projects p JOIN quote_history q ON q.id=p.quote_id AND q.user_id=p.user_id
     WHERE p.user_id=$1 AND ($2::text IS NULL OR p.ref=$2) ORDER BY p.updated_at DESC`,[req.user.id,typeof req.query?.ref==="string"?req.query.ref:null]);
   res.set("Cache-Control","no-store").json(rows);

@@ -1,3 +1,4 @@
+import {taxSummary} from "./quoteTax.js";
 import db from "../config/db.js";
 import { calculate } from "./quoteMath.js";
 
@@ -24,8 +25,10 @@ export async function archive(user, action, q, issuedAt=null) {
   const {ref,client,email,phone,days,currency,items,notes,proposal,percentages,payments,plan,costs} = q;
   const factor = currency === "UF" ? 100 : 1;
   const base = items.reduce((sum,i) => sum + Math.round(Math.round(i.rate*factor)*Math.round(i.qty*100)/100),0);
-  const total = calculate(base,percentages,payments).total/factor;
-  const snapshot = {ref,client,email,phone,days,currency,items,notes,proposal,percentages,payments,plan,costs};
+  const result = calculate(base,percentages,payments);
+  const breakdown = taxSummary(result,q.tax);
+  const total = breakdown ? breakdown.net : result.total/factor;
+  const snapshot = {tax:q.tax,breakdown,ref,client,email,phone,days,currency,items,notes,proposal,percentages,payments,plan,costs};
   await db.query(`WITH changed AS (
     INSERT INTO quote_history(user_id,action,total,snapshot,status,issued_at) VALUES ($1,$2,$3,$4,$5,$6)
     RETURNING user_id,snapshot,CASE WHEN status='sent' THEN 'QUOTATION' END AS stage

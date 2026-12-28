@@ -1,3 +1,4 @@
+import {validTax,taxSummary} from "../services/quoteTax.js";
 import { archive, history, changeStatus, findVersion } from "../services/quoteHistory.js";
 import { quoteMail, signature } from "../services/quoteMail.js";
 import * as gmail from "../services/gmail.js";
@@ -100,12 +101,75 @@ export function quotePDF(q, issuedAt = new Date()) {
     for (const a of adjustments) {
       if (a.percent) detail(a.label + " (" + a.percent.toLocaleString("es-CL") + "%)", a.amount);
     }
+    const tax=taxSummary({total,milestones},q.tax);
+    if(tax?.fees){
+      const height=132+tax.parts.length*21;
+      if(y+height>780){
+        doc.addPage();
+        write("JUAN.DEV · "+q.ref,40,44,515,12,green,true);
+        y=76;
+      }
+      doc.roundedRect(40,y,515,height-10,8).fill("#eff4eb");
+      doc.roundedRect(40,y,515,34,8).fill(ink);
+      doc.rect(40,y+22,515,12).fill(ink);
+      write("Boleta de honorarios",53,y+9,235,15,lime,true);
+      write("Valores "+(q.tax.mode==="net"?"líquidos":"brutos")+" en CLP",290,y+11,252,10,"white",false,"right");
+      doc.rect(376,y+34,179,52).fill(lime);
+      const totals=[[tax.label,tax.net],[tax.taxLabel,tax.charge],[tax.grossLabel,tax.gross]];
+      totals.forEach(([label,value],i)=>{
+        const x=53+i*168;
+        write(label,x,y+43,151,10,green,true);
+        write("$"+money(value),x,y+58,151,16,ink,true);
+      });
+      y+=86;
+      const cells=[[53,157],[215,40],[260,55],[320,70],[395,70],[470,72]];
+      function paymentRow(values,header=false){
+        values.forEach((value,i)=>{
+          const [x,w]=cells[i];
+          write(value,x,y+6,w,header?9:10,header?green:ink,header||i===0,i?"right":"left");
+        });
+        y+=21;
+      }
+      paymentRow(["Pago","Año","Tasa","Líquido","Retención","Bruto"],true);
+      tax.parts.forEach((m,i)=>{
+        doc.rect(40,y,515,20).fill("white");
+        const pct=milestones[i]?.percent;
+        paymentRow([m.name+(pct?" ("+pct.toLocaleString("es-CL")+" %)":""),String(m.year),
+          (m.rate/100).toLocaleString("es-CL")+" %",money(m.net),money(m.charge),money(m.gross)]);
+      });
+      write("La retención se ajustará a la tasa vigente en cada pago.",53,y+3,490,9,green);
+      y+=25;
+    } else if(tax){
+      write(q.tax.kind==="iva"?"Factura afecta · Valores netos":"Factura exenta · Valores exentos",50,y,490,11,green,true);
+      y+=19;
+      if(q.tax.kind!=="exempt"){
+        detail(tax.label,tax.net);
+        detail(tax.taxLabel,tax.charge);
+      }
+      doc.rect(40,y,515,32).fill(lime);
+      write(q.tax.kind==="exempt"?tax.label:tax.grossLabel,50,y+9,255,13,ink,true);
+      write(money(tax.gross)+" CLP",310,y+8,235,14,ink,true,"right");
+      y+=40;
+      for(const [i,m] of tax.parts.entries()){
+        const pct=milestones[i]?.percent;
+        const title=m.name+(pct?" ("+pct.toLocaleString("es-CL")+" %)":"");
+        const breakdown="Total $"+money(m.gross);
+        write(title,50,y,184,10,ink,true);
+        write(breakdown,240,y,305,10,ink,false,"right");
+        y+=16;
+      }
+    } else {
     doc.rect(40, y, 515, 48).fill(lime);
     write("Total", 54, y+16, 120, 15, ink, true);
     write(money(total / (q.currency === "UF" ? 100 : 1)) + " " + q.currency, 180, y+14, 360, 18, ink, true, "right");
     y += 60;
     for (const m of milestones) detail(m.name + " (" + m.percent.toLocaleString("es-CL") + "%)", m.amount);
+    }
     if (q.notes) {
+      if(tax && doc.font("Helvetica").fontSize(10).heightOfString(q.notes,{width:515,lineGap:1})>760-y){
+        doc.addPage(); y=90;
+        write("JUAN.DEV · "+q.ref,40,44,515,12,green,true);
+      }
       write("CONDICIONES", 40, y+4, 515, 9, green, true);
       doc.font("Helvetica").fontSize(10).fillColor(ink);
       const options = { width: 515, lineGap: 1 };
@@ -154,6 +218,7 @@ router.post("/:action", async (req, res) => {
       (payments.length && payments.reduce((sum,m) => sum + Math.round(m.percent * 100),0) !== 10000)) {
     return res.status(400).json({message:"Revisa los ajustes y el reparto de pagos."});
   }
+  if (!validTax(q.tax,q.currency,payments.length)) return res.status(400).json({message:"Revisa el documento tributario y los años de pago."});
   if (send && ((q.subject !== undefined && !text(q.subject, 150)) ||
       (q.body !== undefined && (typeof q.body !== "string" || !q.body.trim() || q.body.length > 4000)))) {
     return res.status(400).json({message:"Revisa el asunto y el mensaje."});
