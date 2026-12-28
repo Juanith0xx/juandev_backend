@@ -1,3 +1,4 @@
+import {portalFilter,invitePortal,managePortal} from "../services/clientPortal.js";
 import {costEntry} from "../services/projectCosts.js";
 import * as gmail from "../services/gmail.js";
 import {reportDelivery} from "../services/reportDelivery.js";
@@ -133,4 +134,13 @@ router.get("/:id/report",async(req,res)=>{
     .type("application/pdf").send(pdf);
 });
 router.post("/:id/report/email",(req,res,next)=>uuid(req.params.id)?next():res.sendStatus(400),reportDelivery(db,gmail));
+router.post("/:id/portal",managePortal(db));
+router.post("/:id/portal/email",invitePortal(db,gmail));
+router.get("/:id/portal/stats",async(req,res)=>{
+  if(!uuid(req.params.id))return res.sendStatus(400);
+  const {rows:[row]}=await db.query(`SELECT jsonb_path_query_first(events,'$[*] ? (${portalFilter})') AS access
+    FROM commercial_projects WHERE id=$1 AND user_id=$2`,[req.params.id,req.user.id]);
+  if(!row)return res.sendStatus(404);
+  res.set("Cache-Control","no-store").json(row.access);
+});
 export default router;

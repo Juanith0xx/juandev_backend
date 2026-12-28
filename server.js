@@ -1,3 +1,4 @@
+import {readPortal} from "./src/services/clientPortal.js";
 import commercialProjects from "./src/routes/commercialProjects.routes.js";
 import quoteCatalogRoutes from "./src/routes/quoteCatalog.routes.js";
 import "dotenv/config";
@@ -114,6 +115,7 @@ app.use(
 
 // Lab: CORS y seguridad global ya aplicados; parser propio de 8 KB.
 app.use("/api/lab", labRoutes);
+app.get("/api/client-portal/:id",readPortal(db));
 app.use("/api/commercial-projects",commercialProjects);
 
 /* ============================================
